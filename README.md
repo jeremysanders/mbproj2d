@@ -36,3 +36,10 @@ Usage notes:
  - If using a PSF model, I suggest fitting a larger region of the sky than necessary, but masking out the edges. Do not zero the exposure map in these regions. The PSF modelling uses a FFT convolution, so the model will wrap around at the edges. Please note that the `pad=N` option in `Image()` or `imageLoad` will automatically zero-pad images with `N` masked-out pixels.
 
  - Input images must have even numbers of pixels on each axis if optimal_size not set
+
+ - The energy range in `Image()` or `imageLoad` can be given as energies (`emin_keV` and `emax_keV`) or as PI channels (`pi_min` and `pi_max`, both included). This should match how the image was extracted. With energies, response channels partly inside the range are scaled by the fraction covered, so nothing is lost between neighbouring bands. PI means the channel number in the response (`CHANNEL` in `EBOUNDS`), which is not always the `PI` column of the event file:
+   - eROSITA: the `PI` column is an energy in eV, so use energies (as given to `evtool`).
+   - Chandra: `PI` is the channel number. Use energies if filtering on `energy`, or channels if filtering on `pi`.
+   - XMM: the `PI` column is in eV, and the channel is `PI` divided by the spectral bin size (e.g. 5 eV for PN). For PN use channels, as the energies in the response are up to 26 eV higher than `PI` below 2 keV, e.g. `PI in [500:999]` is `pi_min=100, pi_max=199`.
+
+   These were checked in December 2026 with eROSITA DR1 products and XMM PN responses up to v22.0. If in doubt, compare the `PI` column of the event file with `EBOUNDS` in the response.

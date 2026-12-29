@@ -51,8 +51,10 @@ class Sxbkg(BackModelBase):
         self.imageRateCalcUnabsorbed = {}
         for img in images:
             args = img.rmf, img.arf, img.emin_keV, img.emax_keV
-            self.imageRateCalcAbsorbed[img] = ApecRateCalc(*args, NH_1022pcm2, 0)
-            self.imageRateCalcUnabsorbed[img] = ApecRateCalc(*args, 0, 0)
+            self.imageRateCalcAbsorbed[img] = ApecRateCalc(
+                *args, NH_1022pcm2, 0, pi_min=img.pi_min, pi_max=img.pi_max)
+            self.imageRateCalcUnabsorbed[img] = ApecRateCalc(
+                *args, 0, 0, pi_min=img.pi_min, pi_max=img.pi_max)
 
     def compute(self, pars, imgarrs, apply_expmap=True):
         Tun = pars['%s_unabsorbed_T' % self.name].v
@@ -96,7 +98,8 @@ class Cxb(BackModelBase):
         self.imageRateCalc = {}
         for img in images:
             args = img.rmf, img.arf, img.emin_keV, img.emax_keV
-            self.imageRateCalc[img] = PowerlawRateCalc(*args, NH_1022pcm2)
+            self.imageRateCalc[img] = PowerlawRateCalc(
+                *args, NH_1022pcm2, pi_min=img.pi_min, pi_max=img.pi_max)
 
     def compute(self, pars, imgarrs, apply_expmap=True):
         gamma = pars['%s_gamma' % self.name].v
@@ -168,7 +171,8 @@ class BackModelXspecModel(BackModelBase):
             rate = 0
             for xcm in xcms:
                 rc = XspecModelRateCalc(
-                    img.rmf, arf, img.emin_keV, img.emax_keV, xcm)
+                    img.rmf, arf, img.emin_keV, img.emax_keV, xcm,
+                    pi_min=img.pi_min, pi_max=img.pi_max)
                 rate += rc.get()
 
             # normalise by pixel area and overall scaling

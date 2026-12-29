@@ -37,18 +37,35 @@ def deleteFile(filename):
     except OSError:
         pass
 
-def channelFractions(rmf, emin_keV, emax_keV):
-    """Get fraction of each response channel which is inside energy range.
+def channelFractions(rmf, emin_keV, emax_keV, pi_min=None, pi_max=None):
+    """Get fraction of each response channel which is inside range.
+
+    Returns an array with a value for each channel in the response, from 0
+    (outside) to 1 (completely inside). If a PI range is given it is used
+    instead of the energies, which selects whole channels.
 
     :param rmf: response filename
     :param emin_keV: minimum energy (keV)
     :param emax_keV: maximum energy (keV)
+    :param pi_min: first PI channel (inclusive, as numbered in response)
+    :param pi_max: last PI channel (inclusive, as numbered in response)
     """
+
+    if (pi_min is None) != (pi_max is None):
+        raise RuntimeError('Both pi_min and pi_max must be given')
 
     with fits.open(rmf) as rmff:
         ebounds = rmff['EBOUNDS'].data
+        chan = ebounds['CHANNEL'].astype(N.int64)
         chanmin = ebounds['E_MIN'].astype(N.float64)
         chanmax = ebounds['E_MAX'].astype(N.float64)
+
+    if pi_min is not None:
+        if pi_min > pi_max or pi_min < chan.min() or pi_max > chan.max():
+            raise RuntimeError(
+                'PI range %g to %g is invalid for response with channels %i to %i' %
+                (pi_min, pi_max, chan.min(), chan.max()))
+        return N.where((chan >= pi_min) & (chan <= pi_max), 1., 0.)
 
     overlap = N.minimum(chanmax, emax_keV) - N.maximum(chanmin, emin_keV)
     return N.clip(overlap / (chanmax-chanmin), 0, 1)
@@ -141,7 +158,7 @@ class XSpecHelper:
         self.throwAwayOutput()
 
     def getRate(self):
-        """Get rate from current model in current energy range."""
+        """Get rate from current model in current range."""
         self.write('puts "$SCODE [tcloutr plot data model] $SCODE"\n')
         chanrates = N.array(self.readResult().split(), dtype=N.float64)
         return float( N.sum(chanrates*self.chanfracs) )
@@ -153,8 +170,13 @@ class XSpecHelper:
         flux = float( self.readResult().split()[0] )
         return flux
 
-    def changeResponse(self, rmf, arf, minenergy_keV, maxenergy_keV):
-        """Create a fake spectrum using the response and use energy range given."""
+    def changeResponse(self, rmf, arf, minenergy_keV, maxenergy_keV,
+                       pi_min=None, pi_max=None):
+        """Create a fake spectrum using the response and use range given.
+
+        If pi_min and pi_max (inclusive) are given, use these channels instead
+        of energies.
+        """
 
         self.setPlaw(0.1, 1.7, 1)
         self.tempoutput = '/tmp/mbproj2d_temp_%i.fak' % os.getpid()
@@ -172,7 +194,8 @@ class XSpecHelper:
         # Xspec can only ignore whole channels, which loses the channels at
         # the edges of the range. Instead, we include them here and scale
         # their rates by the fraction of the channel inside the range.
-        fracs = channelFractions(rmf, minenergy_keV, maxenergy_keV)
+        fracs = channelFractions(
+            rmf, minenergy_keV, maxenergy_keV, pi_min=pi_min, pi_max=pi_max)
         chans = N.nonzero(fracs)[0]
         if len(chans) == 0:
             raise RuntimeError('No response channels in range')

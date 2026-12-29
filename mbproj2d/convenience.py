@@ -26,32 +26,40 @@ from . import data
 
 def imageLoad(img_fname, exp_fname,
               rmf='rmf.fits', arf='arf.fits',
-              emin_keV=0.5, emax_keV=2.0,
+              emin_keV=None, emax_keV=None,
               exp_novig_fname=None,
               origin=None, pix_origin=None,
               mask_fname=None, psf=None,
               band_name=None,
-              pad=0):
+              pad=0,
+              pi_min=None, pi_max=None):
     """A helper to construct an Image from input fits images
 
     :param img_fname: input fits image filename
     :param exp_fname: input exposure fits image filename
     :param rmf: response filename
     :param arf: arf filename
-    :param emin_keV: minimum energy (keV)
-    :param emax_keV: maximum energy (keV)
+    :param emin_keV: minimum energy (keV, default 0.5)
+    :param emax_keV: maximum energy (keV, default 2.0)
     :param exp_novig_fname: unvignetted exposure filename (optional)
     :param origin: origin to measure coordinates from (ra_deg, dec_deg) or SkyCoord.  By default uses FITS reference coordinate.
     :param pix_origin: override above with origin (y,x) in pixels (optional)
     :param mask_fname: name of filename to get mask image (uses exposure>0 by default)
-    :param band_name: name for band (default "X.XX_Y.YY" with emin/emax)
+    :param band_name: name for band (default "X.XX_Y.YY" with emin/emax, or "PIX_Y" with pi_min/pi_max)
     :param pad: number of pixels to pad image size with zeros at edge (to avoid convolution wrapping)
+    :param pi_min: first PI channel (inclusive), to use channels instead of energies (see Image)
+    :param pi_max: last PI channel (inclusive)
 
     Exposure maps loaded in the Band object are given names 'expmap' and optionally 'expmap_novig'
     """
 
     if not band_name:
-        band_name = '%g_%g' % (emin_keV, emax_keV)
+        if pi_min is None and pi_max is None:
+            band_name = '%g_%g' % (
+                0.5 if emin_keV is None else emin_keV,
+                2.0 if emax_keV is None else emax_keV)
+        else:
+            band_name = 'PI%s_%s' % (pi_min, pi_max)
 
     imgf = fits.open(img_fname, 'readonly')
     hdu = imgf[0]
@@ -113,6 +121,8 @@ def imageLoad(img_fname, exp_fname,
         mask=mask,
         emin_keV=emin_keV,
         emax_keV=emax_keV,
+        pi_min=pi_min,
+        pi_max=pi_max,
         origin=pix_origin,
         psf=psf,
         wcs=wcs,

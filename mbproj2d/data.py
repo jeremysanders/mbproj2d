@@ -14,6 +14,8 @@
 # along with this program; if not, write to the Free Software Foundation,
 # Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
+import logging
+
 import numpy as N
 from scipy.special import gammaln
 
@@ -26,8 +28,8 @@ class Image:
 
     :param img_id: unique id for image (str or int)
     :param imagearr: numpy image array for image
-    :param float emin_keV: minimum energy
-    :param float emax_keV: maximum energy
+    :param float emin_keV: minimum energy (default 0.5)
+    :param float emax_keV: maximum energy (default 2.0)
     :param rmf: response matrix file
     :param arf: ancillary response matrix file
     :param pixsize_as: size of pixels in arcsec
@@ -38,11 +40,19 @@ class Image:
     :param wcs: optional WCS stored with this image
     :param optimal_size: expand images to be optimal size for PSF convolution
     :param pad: pad image sizes by size given to ensure convolution doesn't wrap
+    :param int pi_min: first PI channel (inclusive), to use channels instead of energies
+    :param int pi_max: last PI channel (inclusive)
+
+    The range should match the selection used to extract the image. If
+    energies are given, channels partly inside the range are scaled by the
+    fraction covered. If pi_min and pi_max are given, exactly these channels
+    are used. If both are given, the energies are ignored with a warning and
+    set to None. PI is the channel number in the response (CHANNEL in EBOUNDS).
     """
 
     def __init__(
             self, img_id, imagearr,
-            emin_keV=0.5, emax_keV=2.0,
+            emin_keV=None, emax_keV=None,
             rmf='image.rmf',
             arf='image.arf',
             pixsize_as=1.0,
@@ -53,10 +63,26 @@ class Image:
             wcs=None,
             optimal_size=True,
             pad=0,
+            pi_min=None, pi_max=None,
     ):
+        if pi_min is not None or pi_max is not None:
+            if emin_keV is not None or emax_keV is not None:
+                logging.warning(
+                    f"Image {img_id}: both PI and energy range given. "
+                    f"Using PI {pi_min} to {pi_max} and ignoring energies.")
+            emin_keV = emax_keV = None
+        else:
+            # default energy range
+            if emin_keV is None:
+                emin_keV = 0.5
+            if emax_keV is None:
+                emax_keV = 2.0
+
         self.img_id = img_id
         self.emin_keV = emin_keV
         self.emax_keV = emax_keV
+        self.pi_min = pi_min
+        self.pi_max = pi_max
         self.rmf = rmf
         self.arf = arf
         self.pixsize_as = pixsize_as
@@ -224,6 +250,7 @@ class Image:
             self.img_id,
             newimg,
             emin_keV=self.emin_keV, emax_keV=self.emax_keV,
+            pi_min=self.pi_min, pi_max=self.pi_max,
             rmf=self.rmf, arf=self.arf,
             pixsize_as=self.pixsize_as*factor,
             expmaps=newexpmaps,

@@ -61,7 +61,8 @@ class PointPowerlaw(PointBase):
         self.imageRateCalc = {}
         for img in images:
             self.imageRateCalc[img] = PowerlawRateCalc(
-                img.rmf, img.arf, img.emin_keV, img.emax_keV, NH_1022pcm2)
+                img.rmf, img.arf, img.emin_keV, img.emax_keV, NH_1022pcm2,
+                pi_min=img.pi_min, pi_max=img.pi_max)
 
     def compute(self, pars, imgarrs):
         cy_as = pars['%s_cy' % self.name].v
