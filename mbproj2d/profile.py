@@ -315,6 +315,85 @@ class ProfileGNFWPressure(ProfileGNFWDensity):
         return dp_over_dr_kevpcm4
 
 
+class ProfileBetaBasis(ProfileBase):
+    """Sum of many beta models with fixed core radii and beta values.
+
+    There is one component for every combination of core radius and beta
+    value. Only their normalisations are parameters. For example:
+
+      ProfileBetaBasis('ne', pars, N.geomspace(50, 1000, 6), N.linspace(0.6, 3, 6))
+
+    The squares of the components are added up, as in ProfileVikhDensity
+    and pyproffit (Eckert+20). A single component is the same as ProfileBeta.
+
+    Parameterised by:
+    logn0_RR_BB: log_e of n0 for core radius rc_kpc[RR] and beta[BB]
+
+    :param rc_kpc: core radii in kpc
+    :param beta: beta values
+    """
+
+    def __init__(self, name, pars, rc_kpc, beta):
+        ProfileBase.__init__(self, name, pars)
+        # (parameter name, core radius, beta value) of each component
+        self.cmpts = [
+            ('%s_logn0_%02i_%02i' % (name, i, j), rc, b)
+            for i, rc in enumerate(rc_kpc)
+            for j, b in enumerate(beta)
+        ]
+        self.shapes_sqd = {}  # squares of components with n0=1, indexed by edges of radii
+        for key, _, _ in self.cmpts:
+            # total density in the centre is 1e-3 by default
+            pars[key] = Par(
+                math.log(1e-3 / math.sqrt(len(self.cmpts))), minval=-20., maxval=5., soft=True)
+
+    def compute(self, pars, radii):
+        n0 = N.exp([pars[key].v for key, _, _ in self.cmpts])
+
+        # only calculate components once for each set of radii
+        edges = radii.edges_kpc.tobytes()
+        if edges not in self.shapes_sqd:
+            self.shapes_sqd[edges] = N.array([
+                _betaprof(radii.inner_kpc, radii.outer_kpc, 1., b, rc) ** 2
+                for _, rc, b in self.cmpts
+            ])
+
+        return N.sqrt((n0 ** 2).dot(self.shapes_sqd[edges]))
+
+
+class ProfileBetaFloor(ProfileBase):
+    """Beta model which goes from a central value to a constant floor.
+
+    This is intended for metallicity profiles with a central peak:
+
+      floor + (centre-floor) * (1 + (r/rc)^2)^(-3*beta/2)
+
+    Parameterised by:
+    centre: value at r=0 (may be below floor for a central drop)
+    beta: beta value (frozen by default)
+    logrc: log_e of rc_kpc
+    floor: value at large radii
+    """
+
+    def __init__(self, name, pars):
+        ProfileBase.__init__(self, name, pars)
+        pars['%s_centre' % name] = Par(1., minval=0., maxval=5., soft=True)
+        pars['%s_beta' % name] = Par(2 / 3, minval=0.2, maxval=2., frozen=True, soft=True)
+        pars['%s_logrc' % name] = Par(math.log(100), minval=2.5, maxval=7.5, soft=True)
+        pars['%s_floor' % name] = Par(0.3, minval=0., maxval=5., soft=True)
+
+    def compute(self, pars, radii):
+        centre = pars['%s_centre' % self.name].v
+        beta = pars['%s_beta' % self.name].v
+        rc_kpc = math.exp(pars['%s_logrc' % self.name].v)
+        floor = pars['%s_floor' % self.name].v
+
+        # 1 in the centre and 0 at large radii (clip avoids rounding errors)
+        shape = _betaprof(radii.inner_kpc, radii.outer_kpc, 1., beta, rc_kpc)
+        shape = N.clip(shape, 0, 1)
+        return floor + (centre - floor) * shape
+
+
 class ProfileVikhDensity(ProfileBase):
     """Density model from Vikhlinin+06, Eqn 3.
 
