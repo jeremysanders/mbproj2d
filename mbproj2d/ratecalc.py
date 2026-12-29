@@ -43,7 +43,7 @@ class ApecRateCalc:
     Tmax = 60.
     Tsteps = 100
     Tlogvals = N.linspace(N.log(Tmin), N.log(Tmax), Tsteps)
-    vers = 2.0
+    vers = 3.0
 
     abund = 'lodd'
 
@@ -122,7 +122,7 @@ class PowerlawRateCalc:
     gamma_max = 3.0
     gamma_bins = 61
     gammas = N.linspace(gamma_min, gamma_max, gamma_bins)
-    vers = 1.0
+    vers = 2.0
 
     def __init__(self, rmf, arf, emin_keV, emax_keV, NH_1022pcm2):
 
@@ -227,7 +227,7 @@ class XspecModelRateCalc:
     Returns rate in band for a model xcm file
     """
 
-    vers = 2.0
+    vers = 3.0
 
     def __init__(self, rmf, arf, emin_keV, emax_keV, xcmfile):
 

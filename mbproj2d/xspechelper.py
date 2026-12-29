@@ -27,12 +27,31 @@ import re
 import sys
 import signal
 
+from astropy.io import fits
+import numpy as N
+
 def deleteFile(filename):
     """Delete file, ignoring errors."""
     try:
         os.unlink(filename)
     except OSError:
         pass
+
+def channelFractions(rmf, emin_keV, emax_keV):
+    """Get fraction of each response channel which is inside energy range.
+
+    :param rmf: response filename
+    :param emin_keV: minimum energy (keV)
+    :param emax_keV: maximum energy (keV)
+    """
+
+    with fits.open(rmf) as rmff:
+        ebounds = rmff['EBOUNDS'].data
+        chanmin = ebounds['E_MIN'].astype(N.float64)
+        chanmax = ebounds['E_MAX'].astype(N.float64)
+
+    overlap = N.minimum(chanmax, emax_keV) - N.maximum(chanmin, emin_keV)
+    return N.clip(overlap / (chanmax-chanmin), 0, 1)
 
 # keep track of xspec invocations which need finishing
 _finishatexit = []
@@ -73,6 +92,7 @@ class XSpecHelper:
 
         self.throwAwayOutput()
         self.tempoutput = None
+        self.chanfracs = None
         _finishatexit.append(self)
 
         self.write('set SCODE %s\n' % self.specialcode)
@@ -121,11 +141,10 @@ class XSpecHelper:
         self.throwAwayOutput()
 
     def getRate(self):
-        """Get rate from current model in current noticed band."""
-        self.write('puts "$SCODE [tcloutr rate 1] $SCODE"\n')
-        retn = self.readResult()
-        modelrate = float( retn.split()[2] )
-        return modelrate
+        """Get rate from current model in current energy range."""
+        self.write('puts "$SCODE [tcloutr plot data model] $SCODE"\n')
+        chanrates = N.array(self.readResult().split(), dtype=N.float64)
+        return float( N.sum(chanrates*self.chanfracs) )
 
     def getFlux(self, emin_keV, emax_keV):
         """Get flux from current model in energy range given."""
@@ -149,11 +168,26 @@ class XSpecHelper:
         if not os.path.isfile(rmf):
             raise RuntimeError('RMF does not exist')
 
+        # This is the range we are interested in getting rates for.
+        # Xspec can only ignore whole channels, which loses the channels at
+        # the edges of the range. Instead, we include them here and scale
+        # their rates by the fraction of the channel inside the range.
+        fracs = channelFractions(rmf, minenergy_keV, maxenergy_keV)
+        chans = N.nonzero(fracs)[0]
+        if len(chans) == 0:
+            raise RuntimeError('No response channels in range')
+        self.chanfracs = fracs[chans[0]:chans[-1]+1]
+
         self.write('fakeit none & %s & %s & y & foo & %s & 1.0\n' %
             (rmf, arf, self.tempoutput))
 
-        # this is the range we are interested in getting rates for
-        self.write('ignore **:**-%f,%f-**\n' % (minenergy_keV, maxenergy_keV))
+        # only include these channels (xspec always numbers them from 1)
+        self.write('ignore **:**-**\n')
+        self.write('notice **:%i-%i\n' % (chans[0]+1, chans[-1]+1))
+
+        # for getting the rates in each channel
+        self.write('cpd /null\n')
+        self.write('setplot channel\n')
         self.throwAwayOutput()
 
     def dummyResponse(self):
