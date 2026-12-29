@@ -290,13 +290,7 @@ class Par:
         else:
             self.prior = prior
 
-        if xform is None:
-            self.xform = None
-        elif xform == 'exp':
-            self.xform = lambda x: math.exp(x)
-        else:
-            self.xform = xform
-
+        self.xform = xform
         self.linked = linked
 
     @property
@@ -312,6 +306,8 @@ class Par:
 
         if self.xform is None:
             return val
+        elif self.xform == 'exp':
+            return math.exp(val)
         else:
             return self.xform(val)
 

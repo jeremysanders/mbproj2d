@@ -109,6 +109,10 @@ class ProfileFlat(ProfileBase):
 class ProfileBinned(ProfileBase):
     """Profile made up of constant values between particular radial edges.
 
+    Outside the edges the value of the nearest bin is used. For a density
+    this gives too much emission at large radii, so it is better to use
+    ProfileInterpol with log=True and extrapolate=True instead.
+
     :param rbin_edges_kpc: array of bin edges, kpc
     :param defval: default value
     :param log: where to apply exp to output.
@@ -117,28 +121,24 @@ class ProfileBinned(ProfileBase):
     def __init__(self, name, pars, rbin_edges_kpc, defval=0., log=False):
 
         ProfileBase.__init__(self, name, pars)
-        for i in len(rbin_edges_kpc) - 1:
+        for i in range(len(rbin_edges_kpc) - 1):
             pars['%s_%03i' % (name, i)] = Par(defval)
         self.rbin_edges_kpc = rbin_edges_kpc
         self.log = log
 
-    def compute(self, radii):
+    def compute(self, pars, radii):
         pvals = N.array([
             pars['%s_%03i' % (self.name, i)].v
-            for i in range(radii.num)
+            for i in range(len(self.rbin_edges_kpc) - 1)
         ])
         if self.log:
-            pvals = N.exp(vals)
+            pvals = N.exp(pvals)
         idx = N.searchsorted(self.rbin_edges_kpc[1:], radii.cent_kpc)
+        # use nearest bin for values outside range
         idx = N.clip(idx, 0, len(pvals) - 1)
 
         # lookup bin for value
-        outvals = pvals[idx]
-        # mark values outside range as nan
-        outvals[radii.outer_kpc < rbin_edges_kpc[0]] = N.nan
-        outvals[radii.inner_kpc > rbin_edges_kpc[-1]] = N.nan
-
-        return outvals
+        return pvals[idx]
 
 
 class ProfileInterpol(ProfileBase):
@@ -147,7 +147,7 @@ class ProfileInterpol(ProfileBase):
     :param rcent_kpc: where to interpolate between in kpc (sorted)
     :param defval: initial parameter values
     :param log: log profile
-    :param extrapolate: extrapolate profile beyond endpoints (for linear)
+    :param extrapolate: extrapolate profile beyond endpoints (otherwise constant)
     :param mode: interpolation type ('linear', 'cubic', 'quadratic'...)
     """
 
@@ -171,8 +171,8 @@ class ProfileInterpol(ProfileBase):
         else:
             f = scipy.interpolate.interp1d(
                 self.rcent_logkpc, pvals, assume_sorted=True,
-                kind=self.mode,
-                fill_value='extrapolate')
+                kind=self.mode, bounds_error=False,
+                fill_value='extrapolate' if self.extrapolate else (pvals[0], pvals[-1]))
             vals = f(radii.cent_logkpc)
 
         if self.log:
