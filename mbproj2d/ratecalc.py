@@ -43,11 +43,12 @@ class ApecRateCalc:
     Tmax = 60.
     Tsteps = 100
     Tlogvals = N.linspace(N.log(Tmin), N.log(Tmax), Tsteps)
-    vers = 2.0
+    vers = 3.0
 
     abund = 'lodd'
 
-    def __init__(self, rmf, arf, emin_keV, emax_keV, NH_1022pcm2, redshift):
+    def __init__(self, rmf, arf, emin_keV, emax_keV, NH_1022pcm2, redshift,
+                 pi_min=None, pi_max=None):
 
         if not os.path.exists(rmf):
             raise RuntimeError('RMF %s does not exist' % rmf)
@@ -56,6 +57,8 @@ class ApecRateCalc:
         self.arf = arf
         self.emin_keV = emin_keV
         self.emax_keV = emax_keV
+        self.pi_min = pi_min
+        self.pi_max = pi_max
         self.NH_1022pcm2 = NH_1022pcm2
         self.redshift = redshift
 
@@ -67,6 +70,7 @@ class ApecRateCalc:
             arf,
             self.abund,
             str(redshift), str(emin_keV), str(emax_keV),
+            str(pi_min), str(pi_max),
             str(NH_1022pcm2),
             repr(self.Tlogvals.tolist()),
         ])
@@ -79,7 +83,8 @@ class ApecRateCalc:
                 # calculate using xspec
                 with XSpecContext() as xspec:
                     xspec.changeResponse(
-                        self.rmf, self.arf, self.emin_keV, self.emax_keV)
+                        self.rmf, self.arf, self.emin_keV, self.emax_keV,
+                        pi_min=self.pi_min, pi_max=self.pi_max)
                     xspec.setAbund(self.abund)
                     # get rates for Z=0 and Z=1
                     Z0Trates, Z1Trates = [], []
@@ -122,9 +127,10 @@ class PowerlawRateCalc:
     gamma_max = 3.0
     gamma_bins = 61
     gammas = N.linspace(gamma_min, gamma_max, gamma_bins)
-    vers = 1.0
+    vers = 2.0
 
-    def __init__(self, rmf, arf, emin_keV, emax_keV, NH_1022pcm2):
+    def __init__(self, rmf, arf, emin_keV, emax_keV, NH_1022pcm2,
+                 pi_min=None, pi_max=None):
 
         # build a key to lookup/store in the cache file
         self.key = '\n'.join([
@@ -133,6 +139,7 @@ class PowerlawRateCalc:
             rmf,
             arf,
             str(emin_keV), str(emax_keV),
+            str(pi_min), str(pi_max),
             str(NH_1022pcm2),
             repr(self.gammas.tolist()),
         ])
@@ -146,7 +153,9 @@ class PowerlawRateCalc:
                 # calculate
                 rates = []
                 with XSpecContext() as xspec:
-                    xspec.changeResponse(rmf, arf, emin_keV, emax_keV)
+                    xspec.changeResponse(
+                        rmf, arf, emin_keV, emax_keV,
+                        pi_min=pi_min, pi_max=pi_max)
                     for gamma in self.gammas:
                         xspec.setPlaw(NH_1022pcm2, gamma, 1.0)
                         rates.append(xspec.getRate())
@@ -227,9 +236,10 @@ class XspecModelRateCalc:
     Returns rate in band for a model xcm file
     """
 
-    vers = 2.0
+    vers = 3.0
 
-    def __init__(self, rmf, arf, emin_keV, emax_keV, xcmfile):
+    def __init__(self, rmf, arf, emin_keV, emax_keV, xcmfile,
+                 pi_min=None, pi_max=None):
 
         # build a key to lookup/store in the cache file
         # unclear whether we should bother caching...
@@ -241,6 +251,7 @@ class XspecModelRateCalc:
                 rmf,
                 arf,
                 str(emin_keV), str(emax_keV),
+                str(pi_min), str(pi_max),
                 fin.read(),
             ])
 
@@ -249,7 +260,9 @@ class XspecModelRateCalc:
                 self.rate = cache.read()
             else:
                 with XSpecContext() as xspec:
-                    xspec.changeResponse(rmf, arf, emin_keV, emax_keV)
+                    xspec.changeResponse(
+                        rmf, arf, emin_keV, emax_keV,
+                        pi_min=pi_min, pi_max=pi_max)
                     xspec.loadXCM(xcmfile)
                     self.rate = xspec.getRate()
                 cache.write(self.rate)

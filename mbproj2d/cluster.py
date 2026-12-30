@@ -62,7 +62,8 @@ class ClusterBase(SrcModelBase):
             # make object to convert from plasma properties to rates
             self.image_RateCalc[img] = ApecRateCalc(
                 img.rmf, img.arf, img.emin_keV, img.emax_keV,
-                NH_1022pcm2, cosmo.z)
+                NH_1022pcm2, cosmo.z,
+                pi_min=img.pi_min, pi_max=img.pi_max)
 
     def compute(self, pars, imgarrs):
         """Add cluster model to images."""

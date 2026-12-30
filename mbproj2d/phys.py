@@ -73,6 +73,7 @@ class Phys:
     :param rate_rmf: RMF file to calculate count rates (if required)
     :param rate_arf: ARF file to calculate count rates (if required)
     :param rate_bands: Energy ranges to calculate rates within
+    :param rate_pi_bands: PI channel ranges (inclusive) to calculate rates within
     """
 
     def __init__(self, pars, model,
@@ -84,6 +85,7 @@ class Phys:
                  luminrange_keV=((0.5,2.0),),
                  rate_rmf=None, rate_arf=None,
                  rate_bands=((0.3,2.3),(0.5,2.0)),
+                 rate_pi_bands=(),
     ):
         self.pars = pars
         self.model = model
@@ -156,15 +158,23 @@ class Phys:
         # for calculating rates (with NH and NH=0)
         self.ratecalcs = []
         if rate_rmf:
-            for band in rate_bands:
+            # name of band, energy range and PI range
+            bands = [
+                ('%g_%g' % (b[0], b[1]), b, (None, None)) for b in rate_bands
+            ] + [
+                ('PI%i_%i' % (b[0], b[1]), (None, None), b) for b in rate_pi_bands
+            ]
+            for name, band, pi_band in bands:
                 self.ratecalcs.append((
-                    band,
+                    name,
                     ApecRateCalc(
                         rate_rmf, rate_arf, band[0], band[1],
-                        model.NH_1022pcm2, model.cosmo.z),
+                        model.NH_1022pcm2, model.cosmo.z,
+                        pi_min=pi_band[0], pi_max=pi_band[1]),
                     ApecRateCalc(
                         rate_rmf, rate_arf, band[0], band[1],
-                        0, model.cosmo.z),
+                        0, model.cosmo.z,
+                        pi_min=pi_band[0], pi_max=pi_band[1]),
                 ))
 
         # fractional in and out for calculating values at midpoints
@@ -260,13 +270,13 @@ class Phys:
         v['tcool_tff'] = v['tcool_yr']/v['tff_yr']
 
         # count rates
-        for band, ratecalcNH, ratecalcNH0 in self.ratecalcs:
+        for name, ratecalcNH, ratecalcNH0 in self.ratecalcs:
             rate = ratecalcNH.get(T_keV, Z_solar, norm_pkpc3) * (1/kpc3_cm3)
             rate_proj = self.out_projmatrix.dot(rate)
-            v['rate_proj_%g_%g_ps' % band] = self.calc_cuml_midpt(rate_proj)
+            v['rate_proj_%s_ps' % name] = self.calc_cuml_midpt(rate_proj)
             rate = ratecalcNH0.get(T_keV, Z_solar, norm_pkpc3) * (1/kpc3_cm3)
             rate_proj = self.out_projmatrix.dot(rate)
-            v['rate_NH0_proj_%g_%g_ps' % band] = self.calc_cuml_midpt(rate_proj)
+            v['rate_NH0_proj_%s_ps' % name] = self.calc_cuml_midpt(rate_proj)
 
         # Mdots
         Lshell_ergps = v['L_bolo_ergpspcm3'] * self.out_vol_cm3
