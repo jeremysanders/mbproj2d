@@ -103,6 +103,7 @@ class Fit:
           ('Nelder-Mead', 'Powell'): if nlopt is not installed
 
         Returns (fit_like, success) where success indicates less than maximum number of iterations were done.
+        If external constraints are still broken after the fit, fit_like is -1e100 or lower.
         """
 
         initlike = self.like()
@@ -126,6 +127,12 @@ class Fit:
             if verbose and like.total > showlike[0]+sigdelta:
                 showlike[0] = like.total
                 self.printPars(like)
+            if N.isfinite(self.pars.calcPrior()) and not N.isfinite(like.total):
+                # if external constraints are broken, return a huge value which
+                # leads the minimizer to allowed parameters (not used in MCMC)
+                broken = self.model.brokenConstraints(self.pars)
+                if broken > 0:
+                    return 1e100*(1 + broken)
             return -like.total
 
         success = True
