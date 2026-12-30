@@ -56,6 +56,7 @@ class ClusterBase(SrcModelBase):
             NH_1022pcm2=0.,
             maxradius_kpc=3000.,
             cx=0., cy=0.,
+            force_decreasing_pressure=False,
             force_increasing_mass=False,
             force_convective_stability=False,
             force_rmin_kpc=0.,
@@ -66,6 +67,7 @@ class ClusterBase(SrcModelBase):
         self.NH_1022pcm2 = NH_1022pcm2
         self.maxradius_kpc = maxradius_kpc
 
+        self.force_decreasing_pressure = force_decreasing_pressure
         self.force_increasing_mass = force_increasing_mass
         self.force_convective_stability = force_convective_stability
         self.force_rmin_kpc = force_rmin_kpc
@@ -147,7 +149,8 @@ class ClusterBase(SrcModelBase):
     def brokenConstraints(self, pars):
         """Get how much the external constraints are broken (0 if allowed)."""
 
-        if not (self.force_increasing_mass or self.force_convective_stability):
+        if not (self.force_decreasing_pressure or self.force_increasing_mass or
+                self.force_convective_stability):
             return 0
 
         total = 0
@@ -159,6 +162,9 @@ class ClusterBase(SrcModelBase):
                 return N.inf
 
             use = (radii.cent_kpc > self.force_rmin_kpc) & (radii.cent_kpc < self.force_rmax_kpc)
+
+            if self.force_decreasing_pressure:
+                total += calcDecrease(-pressure[use])
 
             if self.force_increasing_mass:
                 # enclosed mass is proportional to g * r^2
@@ -194,7 +200,10 @@ class ClusterBase(SrcModelBase):
 
 
 class ClusterNonHydro(ClusterBase):
-    """Model for a cluster, given density, temperature and metallicity profiles."""
+    """Model for a cluster, given density, temperature and metallicity profiles.
+
+    No total mass is computed, as hydrostatic equilibrium is not assumed.
+    """
 
     def __init__(
             self, name, pars, images,
@@ -202,7 +211,11 @@ class ClusterNonHydro(ClusterBase):
             NH_1022pcm2=0.,
             ne_prof=None, T_prof=None, Z_prof=None,
             maxradius_kpc=3000.,
-            cx=0., cy=0.
+            cx=0., cy=0.,
+            force_decreasing_pressure=False,
+            force_convective_stability=False,
+            force_rmin_kpc=0.,
+            force_rmax_kpc=N.inf,
     ):
         """
         :param name: name of model to apply to parameters
@@ -216,6 +229,10 @@ class ClusterNonHydro(ClusterBase):
         :param maxradius_kpc: Compute profile out to this radius
         :param cx: cluster centre (arcsec)
         :param cy: cluster centre (arcsec)
+        :param force_decreasing_pressure: pressure must not increase (dP/dr <= 0)
+        :param force_convective_stability: entropy must not decrease (dS/dr >= 0)
+        :param force_rmin_kpc: ignore external constraints inside this radius
+        :param force_rmax_kpc: ignore external constraints outside this radius
         """
 
         ClusterBase.__init__(
@@ -224,6 +241,10 @@ class ClusterNonHydro(ClusterBase):
             NH_1022pcm2=NH_1022pcm2,
             maxradius_kpc=maxradius_kpc,
             cx=cx, cy=cy,
+            force_decreasing_pressure=force_decreasing_pressure,
+            force_convective_stability=force_convective_stability,
+            force_rmin_kpc=force_rmin_kpc,
+            force_rmax_kpc=force_rmax_kpc,
         )
 
         self.ne_prof = ne_prof
@@ -280,7 +301,11 @@ def computeGasAccn(radii, ne_prof):
 
 
 class ClusterHydro(ClusterBase):
-    """Hydrostatic model for cluster, given density, mass model and metallicity profile."""
+    """Hydrostatic model for cluster, given density, mass model and metallicity profile.
+
+    Enclosed mass increases and pressure decreases with radius by
+    construction, so neither needs an external constraint.
+    """
 
     # we clip to range otherwise the fitting fails
     Tmin = 0.06
@@ -293,7 +318,10 @@ class ClusterHydro(ClusterBase):
             ne_prof=None, mass_prof=None, Z_prof=None,
             gas_has_mass=True,
             maxradius_kpc=3000.,
-            cx=0., cy=0.
+            cx=0., cy=0.,
+            force_convective_stability=False,
+            force_rmin_kpc=0.,
+            force_rmax_kpc=N.inf,
     ):
         """
         :param name: name of model to apply to parameters
@@ -308,6 +336,9 @@ class ClusterHydro(ClusterBase):
         :param maxradius_kpc: Compute profile out to this radius
         :param cx: cluster centre (arcsec)
         :param cy: cluster centre (arcsec)
+        :param force_convective_stability: entropy must not decrease (dS/dr >= 0)
+        :param force_rmin_kpc: ignore external constraints inside this radius
+        :param force_rmax_kpc: ignore external constraints outside this radius
         """
 
         ClusterBase.__init__(
@@ -316,6 +347,9 @@ class ClusterHydro(ClusterBase):
             NH_1022pcm2=NH_1022pcm2,
             maxradius_kpc=maxradius_kpc,
             cx=cx, cy=cy,
+            force_convective_stability=force_convective_stability,
+            force_rmin_kpc=force_rmin_kpc,
+            force_rmax_kpc=force_rmax_kpc,
         )
 
         pars['%s_Pout_logergpcm3' % name] = Par(-32., minval=-37, maxval=-18)
@@ -389,7 +423,11 @@ class ClusterHydro(ClusterBase):
 
 
 class ClusterHydroPressureMass(ClusterBase):
-    """Hydrostatic model for cluster, given pressure and mass model and metallicity profile."""
+    """Hydrostatic model for cluster, given pressure and mass model and metallicity profile.
+
+    Enclosed mass increases and a gNFW pressure decreases with radius by
+    construction, so neither needs an external constraint.
+    """
 
     # we clip to range otherwise the fitting fails
     Tmin = 0.06
