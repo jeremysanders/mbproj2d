@@ -290,13 +290,7 @@ class Par:
         else:
             self.prior = prior
 
-        if xform is None:
-            self.xform = None
-        elif xform == 'exp':
-            self.xform = lambda x: math.exp(x)
-        else:
-            self.xform = xform
-
+        self.xform = xform
         self.linked = linked
 
     @property
@@ -312,6 +306,8 @@ class Par:
 
         if self.xform is None:
             return val
+        elif self.xform == 'exp':
+            return math.exp(val)
         else:
             return self.xform(val)
 
@@ -366,6 +362,13 @@ class Pars(dict):
     def freeVals(self):
         """Return list of values for parameters which are free in sorted key order."""
         return [par.val for key, par in sorted(self.items()) if par.isFree()]
+
+    def allVals(self):
+        """Return list of values for all parameters, after linking, in sorted key order."""
+        return [
+            par.val if par.linked is None else par.linked.val
+            for key, par in sorted(self.items())
+        ]
 
     def setFree(self, vals):
         """Given a list of values, set those which are free.

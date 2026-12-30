@@ -160,12 +160,26 @@ class TotalModel:
         """
 
         total = pars.calcPrior()
+        if not N.isfinite(total):
+            # avoid checking models if parameters are out of range
+            return total
+        if self.brokenConstraints(pars) > 0:
+            return -N.inf
         if self.src_models:
             for model in self.src_models:
                 total += model.prior(pars)
         if self.back_models:
             for model in self.back_models:
                 total += model.prior(pars)
+        return total
+
+    def brokenConstraints(self, pars):
+        """Get how much the external constraints of the source models are broken."""
+
+        total = 0
+        if self.src_models:
+            for model in self.src_models:
+                total += model.brokenConstraints(pars)
         return total
 
     def writeToFits(self, filename, pars, mask=True, apply_psf=True,
@@ -386,4 +400,8 @@ class SrcModelBase:
         pass
 
     def prior(self, pars):
+        return 0
+
+    def brokenConstraints(self, pars):
+        """Get how much the external constraints are broken (0 if allowed)."""
         return 0

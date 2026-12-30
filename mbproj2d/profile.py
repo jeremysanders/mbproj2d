@@ -109,6 +109,10 @@ class ProfileFlat(ProfileBase):
 class ProfileBinned(ProfileBase):
     """Profile made up of constant values between particular radial edges.
 
+    Outside the edges the value of the nearest bin is used. For a density
+    this gives too much emission at large radii, so it is better to use
+    ProfileInterpol with log=True and extrapolate=True instead.
+
     :param rbin_edges_kpc: array of bin edges, kpc
     :param defval: default value
     :param log: where to apply exp to output.
@@ -117,28 +121,24 @@ class ProfileBinned(ProfileBase):
     def __init__(self, name, pars, rbin_edges_kpc, defval=0., log=False):
 
         ProfileBase.__init__(self, name, pars)
-        for i in len(rbin_edges_kpc) - 1:
+        for i in range(len(rbin_edges_kpc) - 1):
             pars['%s_%03i' % (name, i)] = Par(defval)
         self.rbin_edges_kpc = rbin_edges_kpc
         self.log = log
 
-    def compute(self, radii):
+    def compute(self, pars, radii):
         pvals = N.array([
             pars['%s_%03i' % (self.name, i)].v
-            for i in range(radii.num)
+            for i in range(len(self.rbin_edges_kpc) - 1)
         ])
         if self.log:
-            pvals = N.exp(vals)
+            pvals = N.exp(pvals)
         idx = N.searchsorted(self.rbin_edges_kpc[1:], radii.cent_kpc)
+        # use nearest bin for values outside range
         idx = N.clip(idx, 0, len(pvals) - 1)
 
         # lookup bin for value
-        outvals = pvals[idx]
-        # mark values outside range as nan
-        outvals[radii.outer_kpc < rbin_edges_kpc[0]] = N.nan
-        outvals[radii.inner_kpc > rbin_edges_kpc[-1]] = N.nan
-
-        return outvals
+        return pvals[idx]
 
 
 class ProfileInterpol(ProfileBase):
@@ -147,7 +147,7 @@ class ProfileInterpol(ProfileBase):
     :param rcent_kpc: where to interpolate between in kpc (sorted)
     :param defval: initial parameter values
     :param log: log profile
-    :param extrapolate: extrapolate profile beyond endpoints (for linear)
+    :param extrapolate: extrapolate profile beyond endpoints (otherwise constant)
     :param mode: interpolation type ('linear', 'cubic', 'quadratic'...)
     """
 
@@ -171,8 +171,8 @@ class ProfileInterpol(ProfileBase):
         else:
             f = scipy.interpolate.interp1d(
                 self.rcent_logkpc, pvals, assume_sorted=True,
-                kind=self.mode,
-                fill_value='extrapolate')
+                kind=self.mode, bounds_error=False,
+                fill_value='extrapolate' if self.extrapolate else (pvals[0], pvals[-1]))
             vals = f(radii.cent_logkpc)
 
         if self.log:
@@ -313,6 +313,85 @@ class ProfileGNFWPressure(ProfileGNFWDensity):
         dp_over_dr_kevpcm4 = dp_over_dr / (rs_kpc * kpc_cm)
 
         return dp_over_dr_kevpcm4
+
+
+class ProfileBetaBasis(ProfileBase):
+    """Sum of many beta models with fixed core radii and beta values.
+
+    There is one component for every combination of core radius and beta
+    value. Only their normalisations are parameters. For example:
+
+      ProfileBetaBasis('ne', pars, N.geomspace(50, 1000, 6), N.linspace(0.6, 3, 6))
+
+    The squares of the components are added up, as in ProfileVikhDensity
+    and pyproffit (Eckert+20). A single component is the same as ProfileBeta.
+
+    Parameterised by:
+    logn0_RR_BB: log_e of n0 for core radius rc_kpc[RR] and beta[BB]
+
+    :param rc_kpc: core radii in kpc
+    :param beta: beta values
+    """
+
+    def __init__(self, name, pars, rc_kpc, beta):
+        ProfileBase.__init__(self, name, pars)
+        # (parameter name, core radius, beta value) of each component
+        self.cmpts = [
+            ('%s_logn0_%02i_%02i' % (name, i, j), rc, b)
+            for i, rc in enumerate(rc_kpc)
+            for j, b in enumerate(beta)
+        ]
+        self.shapes_sqd = {}  # squares of components with n0=1, indexed by edges of radii
+        for key, _, _ in self.cmpts:
+            # total density in the centre is 1e-3 by default
+            pars[key] = Par(
+                math.log(1e-3 / math.sqrt(len(self.cmpts))), minval=-20., maxval=5., soft=True)
+
+    def compute(self, pars, radii):
+        n0 = N.exp([pars[key].v for key, _, _ in self.cmpts])
+
+        # only calculate components once for each set of radii
+        edges = radii.edges_kpc.tobytes()
+        if edges not in self.shapes_sqd:
+            self.shapes_sqd[edges] = N.array([
+                _betaprof(radii.inner_kpc, radii.outer_kpc, 1., b, rc) ** 2
+                for _, rc, b in self.cmpts
+            ])
+
+        return N.sqrt((n0 ** 2).dot(self.shapes_sqd[edges]))
+
+
+class ProfileBetaFloor(ProfileBase):
+    """Beta model which goes from a central value to a constant floor.
+
+    This is intended for metallicity profiles with a central peak:
+
+      floor + (centre-floor) * (1 + (r/rc)^2)^(-3*beta/2)
+
+    Parameterised by:
+    centre: value at r=0 (may be below floor for a central drop)
+    beta: beta value (frozen by default)
+    logrc: log_e of rc_kpc
+    floor: value at large radii
+    """
+
+    def __init__(self, name, pars):
+        ProfileBase.__init__(self, name, pars)
+        pars['%s_centre' % name] = Par(1., minval=0., maxval=5., soft=True)
+        pars['%s_beta' % name] = Par(2 / 3, minval=0.2, maxval=2., frozen=True, soft=True)
+        pars['%s_logrc' % name] = Par(math.log(100), minval=2.5, maxval=7.5, soft=True)
+        pars['%s_floor' % name] = Par(0.3, minval=0., maxval=5., soft=True)
+
+    def compute(self, pars, radii):
+        centre = pars['%s_centre' % self.name].v
+        beta = pars['%s_beta' % self.name].v
+        rc_kpc = math.exp(pars['%s_logrc' % self.name].v)
+        floor = pars['%s_floor' % self.name].v
+
+        # 1 in the centre and 0 at large radii (clip avoids rounding errors)
+        shape = _betaprof(radii.inner_kpc, radii.outer_kpc, 1., beta, rc_kpc)
+        shape = N.clip(shape, 0, 1)
+        return floor + (centre - floor) * shape
 
 
 class ProfileVikhDensity(ProfileBase):
